@@ -1,0 +1,52 @@
+name: DropSync CI & Automated Build
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  pull_request:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    name: Build Windows Binaries (.exe)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo Dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-
+
+      - name: Run Integration Tests
+        run: cargo test --all --verbose
+
+      - name: Build Release Binaries
+        run: cargo build --release --workspace
+
+      - name: Stage Artifacts
+        shell: bash
+        run: |
+          mkdir -p release-artifacts
+          cp target/release/dropsyncd.exe release-artifacts/
+          cp target/release/dropsync.exe release-artifacts/
+
+      - name: Upload Windows Binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: DropSync-Windows-x86_64
+          path: release-artifacts/*
+          retention-days: 30
