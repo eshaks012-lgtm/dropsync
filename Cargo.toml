@@ -11,3 +11,20 @@ edition = "2021"
 rust-version = "1.75"
 authors = ["DropSync Contributors"]
 license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+axum = "0.7.9"
+clap = { version = "4.5.23", features = ["derive", "env"] }
+fs2 = "0.4.3"
+hex = "0.4.3"
+indicatif = "0.17.9"
+reqwest = { version = "0.12.9", default-features = false, features = ["json", "rustls-tls"] }
+serde = { version = "1.0.217", features = ["derive"] }
+serde_json = "1.0.134"
+sha2 = "0.10.8"
+thiserror = "2.0.9"
+tokio = { version = "1.42.0", features = ["macros", "rt-multi-thread", "net", "signal", "sync", "time"] }
+tracing = "0.1.41"
+tracing-subscriber = { version = "0.3.19", features = ["env-filter"] }
+uuid = { version = "1.11.0", features = ["v4", "serde"] }
+walkdir = "2.5.0"

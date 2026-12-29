@@ -122,10 +122,7 @@ impl TransferMetadata {
         })
     }
 
-    pub fn expected_chunk_length(
-        &self,
-        index: u64,
-    ) -> Result<u64, DropSyncError> {
+    pub fn expected_chunk_length(&self, index: u64) -> Result<u64, DropSyncError> {
         if index >= self.total_chunks {
             return Err(DropSyncError::InvalidChunkIndex);
         }
@@ -137,10 +134,7 @@ impl TransferMetadata {
         Ok((self.size - offset).min(self.chunk_size as u64))
     }
 
-    pub fn chunk_offset(
-        &self,
-        index: u64,
-    ) -> Result<u64, DropSyncError> {
+    pub fn chunk_offset(&self, index: u64) -> Result<u64, DropSyncError> {
         if index >= self.total_chunks {
             return Err(DropSyncError::InvalidChunkIndex);
         }
@@ -170,8 +164,7 @@ pub struct TransferState {
 
 impl TransferState {
     pub fn new(metadata: &TransferMetadata) -> Self {
-        let bitmap_length =
-            ((metadata.total_chunks + 7) / 8) as usize;
+        let bitmap_length = metadata.total_chunks.div_ceil(8) as usize;
 
         Self {
             transfer_id: metadata.transfer_id,
@@ -217,7 +210,8 @@ impl TransferState {
         }
 
         if self.is_committed(index) {
-            let existing = self.chunks
+            let existing = self
+                .chunks
                 .get(&index)
                 .ok_or(DropSyncError::ChunkConflict)?;
 
@@ -228,13 +222,7 @@ impl TransferState {
             return Err(DropSyncError::ChunkConflict);
         }
 
-        self.chunks.insert(
-            index,
-            ChunkRecord {
-                length,
-                sha256,
-            },
-        );
+        self.chunks.insert(index, ChunkRecord { length, sha256 });
 
         self.set_committed(index);
 
@@ -246,8 +234,7 @@ impl TransferState {
             return false;
         }
 
-        (0..metadata.total_chunks)
-            .all(|index| self.is_committed(index))
+        (0..metadata.total_chunks).all(|index| self.is_committed(index))
     }
 
     pub fn committed_bytes(&self) -> Result<u64, DropSyncError> {
@@ -258,19 +245,13 @@ impl TransferState {
         })
     }
 
-    pub fn first_missing_chunk(
-        &self,
-        metadata: &TransferMetadata,
-    ) -> u64 {
+    pub fn first_missing_chunk(&self, metadata: &TransferMetadata) -> u64 {
         (0..metadata.total_chunks)
             .find(|index| !self.is_committed(*index))
             .unwrap_or(metadata.total_chunks)
     }
 
-    pub fn resume_offset(
-        &self,
-        metadata: &TransferMetadata,
-    ) -> Result<u64, DropSyncError> {
+    pub fn resume_offset(&self, metadata: &TransferMetadata) -> Result<u64, DropSyncError> {
         let index = self.first_missing_chunk(metadata);
 
         if index == metadata.total_chunks {
@@ -283,9 +264,7 @@ impl TransferState {
 
 /// Hashes a stream using a fixed-size buffer.
 /// The complete file is never loaded into memory.
-pub fn sha256_reader<R: Read>(
-    reader: &mut R,
-) -> Result<(String, u64), DropSyncError> {
+pub fn sha256_reader<R: Read>(reader: &mut R) -> Result<(String, u64), DropSyncError> {
     let mut hasher = Sha256::new();
     let mut buffer = [0u8; HASH_BUFFER_SIZE];
     let mut total_bytes = 0u64;
@@ -314,9 +293,7 @@ pub fn sha256_bytes(data: &[u8]) -> String {
 }
 
 pub fn validate_sha256(hash: &str) -> Result<(), DropSyncError> {
-    if hash.len() != SHA256_HEX_LENGTH
-        || !hash.bytes().all(|byte| byte.is_ascii_hexdigit())
-    {
+    if hash.len() != SHA256_HEX_LENGTH || !hash.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err(DropSyncError::InvalidHash);
     }
 
@@ -379,20 +356,14 @@ mod tests {
         let meta = metadata(20 * 1024 * 1024);
 
         assert_eq!(meta.total_chunks, 3);
-        assert_eq!(
-            meta.expected_chunk_length(2).unwrap(),
-            4 * 1024 * 1024
-        );
+        assert_eq!(meta.expected_chunk_length(2).unwrap(), 4 * 1024 * 1024);
     }
 
     #[test]
     fn calculates_chunk_offset() {
         let meta = metadata(20 * 1024 * 1024);
 
-        assert_eq!(
-            meta.chunk_offset(2).unwrap(),
-            16 * 1024 * 1024
-        );
+        assert_eq!(meta.chunk_offset(2).unwrap(), 16 * 1024 * 1024);
     }
 
     #[test]
@@ -401,20 +372,12 @@ mod tests {
         let mut state = TransferState::new(&meta);
         let hash = "b".repeat(64);
 
-        state.commit_chunk(
-            &meta,
-            0,
-            8 * 1024 * 1024,
-            hash.clone(),
-        ).unwrap();
+        state
+            .commit_chunk(&meta, 0, 8 * 1024 * 1024, hash.clone())
+            .unwrap();
 
         // Identical retry is idempotent.
-        state.commit_chunk(
-            &meta,
-            0,
-            8 * 1024 * 1024,
-            hash,
-        ).unwrap();
+        state.commit_chunk(&meta, 0, 8 * 1024 * 1024, hash).unwrap();
 
         assert!(state.is_complete(&meta));
     }
@@ -424,19 +387,11 @@ mod tests {
         let meta = metadata(8 * 1024 * 1024);
         let mut state = TransferState::new(&meta);
 
-        state.commit_chunk(
-            &meta,
-            0,
-            8 * 1024 * 1024,
-            "b".repeat(64),
-        ).unwrap();
+        state
+            .commit_chunk(&meta, 0, 8 * 1024 * 1024, "b".repeat(64))
+            .unwrap();
 
-        let result = state.commit_chunk(
-            &meta,
-            0,
-            8 * 1024 * 1024,
-            "c".repeat(64),
-        );
+        let result = state.commit_chunk(&meta, 0, 8 * 1024 * 1024, "c".repeat(64));
 
         assert!(matches!(result, Err(DropSyncError::ChunkConflict)));
     }
