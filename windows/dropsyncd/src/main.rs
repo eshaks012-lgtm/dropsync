@@ -1,42 +1,28 @@
-mod config;
-mod handlers;
-mod server;
-mod storage;
-
 use clap::Parser;
-use config::AppConfig;
-use server::{create_router, AppState};
-use storage::StorageManager;
-use std::net::SocketAddr;
-use std::sync::Arc;
-use tracing::info;
+use dropsyncd::{config::AppConfig, server};
+use std::path::PathBuf;
+use tracing_subscriber::EnvFilter;
+
+#[derive(Debug, Parser)]
+#[command(name = "dropsyncd", about = "DropSync resumable transfer receiver")]
+struct Args {
+    #[arg(long, default_value = "0.0.0.0:5242")]
+    bind: String,
+
+    #[arg(long, default_value = "DropSync")]
+    data_dir: PathBuf,
+
+    #[arg(long, env = "DROPSYNC_AUTH_TOKEN")]
+    auth_token: String,
+}
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing_subscriber::fmt()
         .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "dropsyncd=info,tower_http=info".into()),
+            EnvFilter::try_from_default_env().unwrap_or_else(|_| "dropsyncd=info".into()),
         )
         .init();
-
-    let config = AppConfig::parse();
-
-    info!("Starting DropSync Daemon (dropsyncd)...");
-    let storage = StorageManager::new(
-        config.storage_dir.clone(),
-        config.staging_dir.clone(),
-        config.state_dir.clone(),
-    )?;
-
-    let app_state = Arc::new(AppState { config: config.clone(), storage });
-    let app = create_router(app_state);
-
-    let addr: SocketAddr = format!("{}:{}", config.host, config.port).parse()?;
-    info!("Listening on http://{}", addr);
-
-    let listener = tokio::net::TcpListener::bind(addr).await?;
-    axum::serve(listener, app).await?;
-
-    Ok(())
+    let args = Args::parse();
+    server::serve(AppConfig::new(args.bind, args.data_dir, args.auth_token)).await
 }

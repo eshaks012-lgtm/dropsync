@@ -54,6 +54,10 @@ Conflict policies:
 - rename
 - skip
 
+If `skip` is requested and the destination already exists, the receiver may
+respond with `status: "skipped"` and a zero `total_chunks`; the sender must not
+upload chunks for that file.
+
 Response:
 
 {
@@ -74,14 +78,15 @@ Response:
 {
 "transfer_id": "unique-transfer-id",
 "status": "active",
-"size": 21474836480,
+"size": 20971520,
 "chunk_size": 8388608,
-"total_chunks": 2560,
-"committed_chunks": [],
+"total_chunks": 3,
+"committed_chunks": [false, true, false],
 "resume_offset": 0
 }
 
-The committed chunk bitmap is authoritative.
+`committed_chunks` is a boolean array with one entry per chunk; `true` means
+the receiver durably committed that chunk. The bitmap is authoritative.
 
 resume_offset represents the first missing chunk boundary and is only a convenience value.
 

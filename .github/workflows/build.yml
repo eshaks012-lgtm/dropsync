@@ -32,7 +32,7 @@ jobs:
           restore-keys: ${{ runner.os }}-cargo-
 
       - name: Run Integration Tests
-        run: cargo test --all --verbose
+        run: cargo test --workspace --all-targets --verbose
 
       - name: Build Release Binaries
         run: cargo build --release --workspace

@@ -1,16 +1,6 @@
 use std::path::{Path, PathBuf};
 use thiserror::Error;
-use walkdir::WalkDir;
-
-#[derive(Debug, Error)]
-pub enum ScannerError {
-    #[error("Target path does not exist: {0}")]
-    NotFound(PathBuf),
-    #[error("I/O error during scan: {0}")]
-    Io(#[from] std::io::Error),
-    #[error("Path prefix strip error: {0}")]
-    StripPrefix(#[from] std::path::StripPrefixError),
-}
+use walkdir::{DirEntry, WalkDir};
 
 #[derive(Debug, Clone)]
 pub struct ScannedFile {
@@ -19,45 +9,79 @@ pub struct ScannedFile {
     pub size: u64,
 }
 
+#[derive(Debug, Error)]
+pub enum ScannerError {
+    #[error("Input path does not exist: {0}")]
+    NotFound(PathBuf),
+    #[error("Unable to read input path: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("Unable to scan directory: {0}")]
+    Walk(#[from] walkdir::Error),
+    #[error("A safe relative path could not be created")]
+    InvalidRelativePath,
+}
+
 pub fn scan_target_path(target: &Path) -> Result<Vec<ScannedFile>, ScannerError> {
     if !target.exists() {
         return Err(ScannerError::NotFound(target.to_path_buf()));
     }
 
-    let mut results = Vec::new();
-
+    let target = target.canonicalize()?;
     if target.is_file() {
-        let size = target.metadata()?.len();
-        let file_name = target
+        let name = target
             .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("file.bin")
-            .to_string();
-
-        results.push(ScannedFile {
-            absolute_path: target.canonicalize().unwrap_or_else(|_| target.to_path_buf()),
-            relative_path: file_name,
+            .and_then(|name| name.to_str())
+            .ok_or(ScannerError::InvalidRelativePath)?
+            .to_owned();
+        let size = target.metadata()?.len();
+        return Ok(vec![ScannedFile {
+            absolute_path: target,
+            relative_path: name,
             size,
-        });
-        return Ok(results);
+        }]);
+    }
+    if !target.is_dir() {
+        return Err(ScannerError::InvalidRelativePath);
     }
 
-    let base_dir = target.canonicalize().unwrap_or_else(|_| target.to_path_buf());
-
-    for entry in WalkDir::new(&base_dir).into_iter().filter_map(|e| e.ok()) {
-        let path = entry.path();
-        if path.is_file() {
-            let metadata = path.metadata()?;
-            let rel = path.strip_prefix(&base_dir)?;
-            let rel_str = rel.to_string_lossy().replace('\\', "/");
-
-            results.push(ScannedFile {
-                absolute_path: path.to_path_buf(),
-                relative_path: rel_str,
-                size: metadata.len(),
-            });
+    let mut files = Vec::new();
+    for entry in WalkDir::new(&target)
+        .follow_links(false)
+        .into_iter()
+        .filter_entry(|entry| !is_symlink(entry))
+    {
+        let entry = entry?;
+        if !entry.file_type().is_file() {
+            continue;
         }
-    }
+        let relative = entry
+            .path()
+            .strip_prefix(&target)
+            .map_err(|_| ScannerError::InvalidRelativePath)?;
+        let components = relative
+            .components()
+            .map(|component| {
+                component
+                    .as_os_str()
+                    .to_str()
+                    .ok_or(ScannerError::InvalidRelativePath)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let relative_path = components.join("/");
+        if relative_path.is_empty() || relative_path.contains('\\') {
+            return Err(ScannerError::InvalidRelativePath);
+        }
 
-    Ok(results)
+        files.push(ScannedFile {
+            absolute_path: entry.path().to_path_buf(),
+            relative_path,
+            size: entry.metadata()?.len(),
+        });
+    }
+    files.sort_by(|left, right| left.relative_path.cmp(&right.relative_path));
+    Ok(files)
+}
+
+fn is_symlink(entry: &DirEntry) -> bool {
+    entry.file_type().is_symlink()
 }
